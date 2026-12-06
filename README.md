@@ -118,7 +118,37 @@ curl -s -o /dev/null -w "%{http_code}\n" -u alice:alice123 -X DELETE localhost:8
 |---|---|
 | `POST /api/chat/sessions` | Starts an agent session for the authenticated user |
 | `POST /api/chat/sessions/{id}/messages` | Sends `{"text": "..."}` (max 2000 chars) |
+| `POST /api/chat/sessions/{id}/messages/stream` | Same, but streams the reply as Server-Sent Events |
 | `DELETE /api/chat/sessions/{id}` | Ends the session |
+
+## Streaming
+
+```bash
+curl -N -u alice:alice123 -X POST localhost:8080/api/chat/sessions/$SID/messages/stream \
+  -H "Content-Type: application/json" -d '{"text":"What is the status of order 100?"}'
+```
+
+```
+event:chunk
+data: {"text":"Order "}
+
+event:chunk
+data: {"text":"100 "}
+...
+event:done
+data: {"reply":"Order 100 status: Draft: not confirmed yet. ..."}
+```
+
+| Event | Client should |
+|---|---|
+| `chunk` | Append `text` to what's on screen |
+| `reset` | Clear what was shown (the platform re-validated the reply) |
+| `done` | **Replace** the fragments with `reply`, the final text |
+| `error` | Show a generic error |
+
+Why `done` replaces instead of appending: the Agent API streams raw fragments (they can include markdown such as `**Draft**`), while the final `Inform` message is the cleaned, authoritative text.
+
+How it works: the backend reads Salesforce's SSE stream (`/messages/stream`) on a **virtual thread** per request and forwards each event to the client through an `SseEmitter`. The ownership check runs before the stream opens, so a foreign session gets a plain `404`, not an empty stream. Event types are read from `message.type` in the JSON (`TextChunk`, `Inform`, `EndOfTurn`, `ValidationFailureChunk`), not from the SSE `event:` line, which uses different names (`TEXT_CHUNK`, `INFORM`, ...).
 
 ## Tests
 
@@ -126,7 +156,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -u alice:alice123 -X DELETE localhost:8
 ./mvnw test
 ```
 
-Unit tests mock the Agent API, so they need no credentials and never call Salesforce. They cover identity (the authenticated user's Contact Id is used; unlinked users can't start), session ownership (other users can't send to or end a session, and the agent is never called when they try), sequence IDs, and response mapping.
+Unit tests mock the Agent API, so they need no credentials and never call Salesforce. They cover identity (the authenticated user's Contact Id is used; unlinked users can't start), session ownership (other users can't send to, stream from or end a session, and the agent is never called when they try), sequence IDs, response mapping, streaming (chunk order, final text from `Inform`, reset on validation failure) and the SSE parser, tested against events captured from the real API.
 
 ## Troubleshooting
 
@@ -136,6 +166,7 @@ Unit tests mock the Agent API, so they need no credentials and never call Salesf
 | `Bot ... has no active version` | Agent saved but not committed/activated | Commit Version, then Activate |
 | Agent always says "No order found" | Identity variable not reaching the action | Use the name `$Context.ContactId`; unknown variable names are ignored silently |
 | `NO_USER_ACCESS` / `sObject type 'Order' is not supported` | Agent user lacks permissions | Apex class access + object/field read in a permission set |
+| App refuses to start: `agentforce.domain must not be blank` | Started without the environment variables (e.g. from the IDE) | `source .env` in the same terminal before `./mvnw spring-boot:run`, or set them in the IDE run configuration |
 
 ## Notes
 

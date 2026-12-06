@@ -49,4 +49,10 @@ public final class AgentApiDtos {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record AgentMessage(String type, String message) {
     }
+
+    // ---------- Streaming ----------
+    /** One SSE "data" payload. message.type: TextChunk, Inform, EndOfTurn, ValidationFailureChunk... */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record StreamEvent(AgentMessage message) {
+    }
 }

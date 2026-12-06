@@ -18,4 +18,12 @@ public final class ChatDtos {
 
     public record ChatReply(String reply) {
     }
+
+    /** Payload of a "chunk" SSE event sent to our client. */
+    public record StreamChunk(String text) {
+    }
+
+    /** A message turn that already passed the ownership check, ready to be streamed. */
+    public record StreamTurn(String sessionId, long sequenceId) {
+    }
 }
